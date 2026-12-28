@@ -5,6 +5,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { toGeometry } from './exporter.js'
+import { beamMaterial, edgeMaterial, surfaceMaterial, time } from './hologram.js'
 import { unitSolid } from './shapes.js'
 
 const SELECTED = new THREE.Color('#ffffff')
@@ -24,17 +25,12 @@ export class View {
     this.camera = new THREE.PerspectiveCamera(40, 1, 1, 6000)
     this.orbitState = { yaw: 0.55, pitch: 0.38, distance: 420, target: new THREE.Vector3(0, 40, 0) }
 
-    this.scene.add(new THREE.HemisphereLight('#9fd8ff', '#06122b', 1.4))
-    const key = new THREE.DirectionalLight('#d8f1ff', 1.8)
-    key.position.set(2, 4, 3)
-    const rim = new THREE.DirectionalLight('#2f6bff', 1.2)
-    rim.position.set(-3, 1, -4)
-    this.scene.add(key, rim)
     this.#stage()
 
-    this.composer = new EffectComposer(this.renderer)
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }) // smooth thin lines
+    this.composer = new EffectComposer(this.renderer, target)
     this.composer.addPass(new RenderPass(this.scene, this.camera))
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.4, 0.8)
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.5, 0.55)
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
     this.raycaster = new THREE.Raycaster()
@@ -57,6 +53,10 @@ export class View {
       this.dial.add(arc)
     }
     this.scene.add(this.dial)
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(190, 150, 260, 96, 1, true), beamMaterial())
+    beam.position.y = 130
+    this.scene.add(beam)
+    this.still = window.matchMedia('(prefers-reduced-motion: reduce)')
   }
 
   resize() {
@@ -91,15 +91,8 @@ export class View {
       }
       if (!mesh) {
         const { surface, edges } = this.#shape(p.shape)
-        mesh = new THREE.Mesh(
-          surface,
-          // Pushed back slightly so the edge lines sit cleanly on top.
-          new THREE.MeshStandardMaterial({
-            metalness: 0.2, roughness: 0.6, transparent: true,
-            polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2,
-          }),
-        )
-        mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ transparent: true })))
+        mesh = new THREE.Mesh(surface, surfaceMaterial())
+        mesh.add(new THREE.LineSegments(edges, edgeMaterial()))
         mesh.userData = { id: p.id, shape: p.shape }
         this.meshes.set(p.id, mesh)
         this.scene.add(mesh)
@@ -107,13 +100,13 @@ export class View {
       const colour = p.hole ? HOLE : new THREE.Color(p.color)
       const chosen = selected.includes(p.id)
       const line = mesh.children[0].material
-      mesh.material.color.copy(colour).multiplyScalar(0.5)
-      mesh.material.emissive.copy(colour)
-      mesh.material.emissiveIntensity = (chosen ? 0.3 : 0.1) + (hovered === p.id ? 0.12 : 0)
-      mesh.material.opacity = p.hole ? 0.25 : 0.88
-      mesh.material.depthWrite = !p.hole
-      line.color.copy(chosen ? SELECTED : colour)
-      line.opacity = chosen ? 0.95 : 0.6
+      const { tint, size, glow, hole } = mesh.material.uniforms
+      tint.value.copy(colour)
+      size.value.fromArray(p.size)
+      glow.value = (chosen ? 0.55 : 0) + (hovered === p.id ? 0.25 : 0)
+      hole.value = p.hole ? 1 : 0
+      line.color.copy(colour).lerp(SELECTED, chosen ? 0.6 : 0.15)
+      line.opacity = chosen ? 0.45 : 0.22
       mesh.position.fromArray(p.position)
       const apart = this.apart.get(p.group)
       const offset = apart?.offsets.get(p.id)
@@ -138,7 +131,10 @@ export class View {
       state.shown += (state.amount - state.shown) * (1 - Math.exp(-14 * dt))
       if (!groups.has(group) || (state.amount === 0 && state.shown < 0.002)) this.apart.delete(group)
     }
-    this.dial.rotation.y += dt * 0.08
+    if (!this.still.matches) {
+      this.dial.rotation.y += dt * 0.08
+      time.value += dt
+    }
     const { yaw, pitch, distance, target } = this.orbitState
     const open = Math.max(0, ...[...this.apart.values()].map((s) => s.shown)) // step back to fit loose parts
     this.camera.position

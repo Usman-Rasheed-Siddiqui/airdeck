@@ -292,7 +292,7 @@ function describe() {
     $('about').textContent = project.parts.length ? `${project.parts.length} parts in this project.` : 'Pull an item from the shelf.'
   } else if (parts.length === 1) {
     $('name').textContent = parts[0].name
-    $('about').textContent = parts[0].hole ? 'Hole: cut out when exported.' : `Solid ${parts[0].shape}.`
+    $('about').textContent = parts[0].hole ? 'Hole: cut out when exported.' : 'Solid part.'
     parts[0].size.forEach((mm, i) => ($(`size-${i}`).value = Math.round(mm * 10) / 10))
   } else {
     const size = project.bounds(selected()).getSize(new Vector3()).toArray()

@@ -8,7 +8,7 @@ description: Use when changing AirDeck's 3D workshop, including hand tracking, p
 A full-screen, blue-black browser workshop (`web/`): hands build 3D objects that export as real files.
 
 **User decisions, do not reverse:** no laptop control; never draw hands or the webcam picture;
-results must be makeable in real life.
+results must be makeable in real life; a realistic hologram look, never flat colours or toy-like shapes.
 
 ## Where things are
 
@@ -20,6 +20,7 @@ results must be makeable in real life.
 | `project.js` | Parts, groups, undo, snapping, save files | Draw |
 | `shapes.js`, `library.js` | Solid shapes; shelf items and models | |
 | `scene.js` | Draw the project; picking and exploding | Change parts |
+| `hologram.js` | The glass, glow and scan-line look | |
 | `exporter.js` | STL and GLB | |
 
 The mouse sends the same pointers as a hand, so every feature needs only one implementation.
@@ -50,6 +51,8 @@ The mouse sends the same pointers as a hand, so every feature needs only one imp
 Add a function to `library.js` that returns parts (name, shape, size, position, color), list it under
 `SHELF.Models`, and run the tests. Name parts for what they are; the names appear on screen and in GLB files.
 Use original designs, not copies of film props.
+Build detail from the engineered shapes (`casing`, `flange`, `ribbed`, `turbine`, `bell`, `dome`, `nose`, `adapter`);
+plain boxes and cylinders alone look like toys. Check the result by eye, whole and taken apart.
 
 ## Testing
 
