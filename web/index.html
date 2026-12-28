@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AirDeck workshop</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+
+    <header>
+      <h1>AIRDECK</h1>
+      <span id="hands" role="status">Mouse</span>
+    </header>
+
+    <nav id="shelf" class="panel" aria-label="Shelf"><div id="shelf-delete">Drop to delete</div></nav>
+
+    <aside id="details" class="panel" aria-label="Selected item">
+      <h2 id="name">Nothing selected</h2>
+      <p id="about">Pull an item from the shelf.</p>
+      <div id="sizes" hidden>
+        <label>Width<input id="size-0" type="number" min="1" max="1000" step="1" /></label>
+        <label>Height<input id="size-1" type="number" min="1" max="1000" step="1" /></label>
+        <label>Depth<input id="size-2" type="number" min="1" max="1000" step="1" /></label>
+        <span>mm</span>
+      </div>
+      <div class="buttons" id="item-buttons">
+        <button data-action="apart">Take apart</button>
+        <button data-action="hole">Make hole</button>
+        <button data-action="join">Join touching</button>
+        <button data-action="split">Separate</button>
+        <button data-action="duplicate">Duplicate</button>
+        <button data-action="delete">Delete</button>
+      </div>
+    </aside>
+
+    <footer class="panel">
+      <button data-action="undo">Undo</button>
+      <button data-action="redo">Redo</button>
+      <button data-action="frame">Fit view</button>
+      <i></i>
+      <button data-action="open">Open</button>
+      <button data-action="save">Save project</button>
+      <button data-action="glb">Export GLB</button>
+      <button data-action="stl" class="main">Export for 3D print</button>
+      <i></i>
+      <button data-action="camera">Hands on</button>
+      <button data-action="help">Help</button>
+    </footer>
+
+    <p id="message" role="status" hidden></p>
+    <div id="pointers" aria-hidden="true"></div>
+    <input id="file" type="file" accept=".json" hidden />
+
+    <dialog id="start">
+      <h2>AirDeck workshop</h2>
+      <table>
+        <thead><tr><th>To</th><th>Hands</th><th>Mouse</th></tr></thead>
+        <tbody>
+          <tr><td>Take out an item</td><td>Pinch it on the shelf and pull</td><td>Drag from the shelf</td></tr>
+          <tr><td>Turn it</td><td>Pinch and move</td><td>Drag</td></tr>
+          <tr><td>Move it</td><td>Make a fist and move</td><td>Right-drag</td></tr>
+          <tr><td>Resize it</td><td>Pinch with both hands, pull apart</td><td>Shift + wheel</td></tr>
+          <tr><td>Take it apart</td><td>Two fists, pull apart</td><td>Space</td></tr>
+          <tr><td>Look around</td><td>Pinch empty space and move</td><td>Drag empty space; wheel zooms</td></tr>
+          <tr><td>Delete it</td><td>Fist, drop it on the shelf</td><td>Delete key</td></tr>
+        </tbody>
+      </table>
+      <p>Your webcam picture is only used to follow your hands. It is never shown, saved or sent.</p>
+      <div class="buttons">
+        <button id="start-hands" class="main">Start with hands</button>
+        <button id="start-mouse">Use the mouse</button>
+      </div>
+    </dialog>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
