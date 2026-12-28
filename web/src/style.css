@@ -70,6 +70,17 @@ footer i { flex: none; width: 1px; background: var(--line); }
 #pointers b.fist { background: #ffb347; border-radius: 2px; }
 #pointers.off { display: none; }
 
+/* While hands work on the stage, every menu slides off its own side. */
+header, .panel, #message { transition: transform 0.4s cubic-bezier(0.3, 0, 0.2, 1); }
+.stage-only header { transform: translateY(-80px); }
+.stage-only #shelf { transform: translateX(calc(-100% - 40px)); }
+.stage-only #details { transform: translateX(calc(100% + 40px)); }
+.stage-only footer { transform: translate(-50%, calc(100% + 40px)); }
+.stage-only #message { transform: translate(-50%, 68px); }
+@media (prefers-reduced-motion: reduce) {
+  header, .panel, #message { transition: none; }
+}
+
 dialog {
   width: min(720px, calc(100vw - 32px)); padding: 28px; color: var(--text);
   background: #051226; border: 1px solid var(--line); border-radius: 8px;

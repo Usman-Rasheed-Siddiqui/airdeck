@@ -33,9 +33,11 @@ export class HandCamera {
   }
 
   async start() {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: 640, height: 480, frameRate: { ideal: 60 }, facingMode: 'user' },
-      audio: false,
+    if (!navigator.mediaDevices) throw new Error('open the page at http://localhost:5173 in Chrome or Edge.')
+    const ask = (video) => navigator.mediaDevices.getUserMedia({ video, audio: false })
+    const stream = await ask({ width: 640, height: 480, frameRate: { ideal: 60 }, facingMode: 'user' }).catch((error) => {
+      if (error.name === 'NotAllowedError') throw error
+      return ask(true) // some cameras refuse the details; take whatever they offer
     })
     try {
       this.video.srcObject = stream
@@ -67,7 +69,7 @@ export class HandCamera {
 export function explainCameraError(error) {
   const known = {
     NotAllowedError: 'Camera access is blocked. Allow it from the icon in the address bar, then try again.',
-    NotFoundError: 'No camera was found.',
+    NotFoundError: 'This browser sees no camera. Open the page in Chrome or Edge, and check the camera switch or key on your laptop.',
     NotReadableError: 'The camera is busy. Close other apps that use it, then try again.',
   }
   return known[error.name] ?? `Hand tracking could not start: ${error.message}`

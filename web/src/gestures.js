@@ -1,4 +1,4 @@
-// Turn noisy hand landmarks into steady pointers: { id, x, y, pose }. No camera code here.
+// Turn noisy hand landmarks into steady pointers: { id, x, y, pose, gap }. No camera code here.
 const WRIST = 0
 const THUMB_TIP = 4
 const INDEX_TIP = 8
@@ -7,6 +7,10 @@ const FINGERS = [[8, 6], [12, 10], [16, 14], [20, 18]] // [tip, middle joint]
 
 const PINCH_START = 0.25
 const PINCH_END = 0.4
+const LET_GO = 0.55 // opened this wide, a pinch ends at once instead of waiting a frame
+const BUNCHED = 0.5 // every fingertip this close to the thumb is a whole-hand grab
+const UNBUNCHED = 0.8
+const CLOSING_MS = 300 // a closing hand often looks like a pinch first; this long it may still become a grab
 const LOST_MS = 200 // keep a hand this long after it vanishes, so a blink drops nothing
 const SAME_HAND = 0.3 // furthest a hand moves between frames, as a fraction of the picture
 const REACH = 0.7 // this much of the picture covers the whole screen
@@ -38,6 +42,7 @@ class Hand {
     this.pose = 'open'
     this.pending = null
     this.pinch = null
+    this.since = -Infinity
     this.fx = new OneEuro()
     this.fy = new OneEuro()
   }
@@ -54,17 +59,24 @@ class Hand {
     const ratio = between(THUMB_TIP, INDEX_TIP) / palm
     this.pinch = this.pinch === null ? ratio : this.pinch + 0.6 * (ratio - this.pinch)
     const curled = FINGERS.every(([tip, joint]) => between(WRIST, tip) < between(WRIST, joint))
-    const fist = fistLabel || curled
+    const furthest = Math.max(...FINGERS.map(([tip]) => between(THUMB_TIP, tip))) / palm
+    const bunched = furthest < (this.pose === 'fist' ? UNBUNCHED : BUNCHED)
+    const fist = fistLabel || curled || bunched
 
     // A pose holds until it ends by its own rule. A fist also closes the thumb onto the
-    // index finger, so it is checked before a pinch.
+    // index finger, so it is checked before a pinch. 'fist' covers any whole-hand grab.
     let next = 'open'
-    if (this.pose === 'pinch' && this.pinch < PINCH_END) next = 'pinch'
+    const closing = fist && ms - this.since < CLOSING_MS
+    if (this.pose === 'pinch' && this.pinch < PINCH_END && !closing) next = 'pinch'
     else if (fist) next = 'fist'
     else if (this.pinch < PINCH_START) next = 'pinch'
 
     // Change only when two frames in a row agree.
-    if (next !== this.pose && next === this.pending) this.pose = next
+    const letGo = this.pose === 'pinch' && next === 'open' && ratio > LET_GO
+    if (next !== this.pose && (next === this.pending || letGo)) {
+      this.pose = next
+      this.since = ms
+    }
     this.pending = next
   }
 }
@@ -96,6 +108,6 @@ export class HandTracker {
     })
     this.hands = this.hands.filter((h) => ms - h.seen <= LOST_MS)
     const spread = (v) => Math.min(1, Math.max(0, (v - 0.5) / REACH + 0.5))
-    return this.hands.map((h) => ({ id: h.id, x: spread(1 - h.x), y: spread(h.y), pose: h.pose }))
+    return this.hands.map((h) => ({ id: h.id, x: spread(1 - h.x), y: spread(h.y), pose: h.pose, gap: h.pinch ?? 1 }))
   }
 }

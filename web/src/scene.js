@@ -24,6 +24,7 @@ export class View {
     this.scene.fog = new THREE.Fog('#071a38', 500, 1600)
     this.camera = new THREE.PerspectiveCamera(40, 1, 1, 6000)
     this.orbitState = { yaw: 0.55, pitch: 0.38, distance: 420, target: new THREE.Vector3(0, 40, 0) }
+    this.goal = { distance: 420, target: new THREE.Vector3(0, 40, 0) } // the camera glides here
 
     this.#stage()
 
@@ -99,14 +100,15 @@ export class View {
       }
       const colour = p.hole ? HOLE : new THREE.Color(p.color)
       const chosen = selected.includes(p.id)
+      const many = selected.length > 4 // overlapping parts add up, so a whole model needs less light
       const line = mesh.children[0].material
       const { tint, size, glow, hole } = mesh.material.uniforms
       tint.value.copy(colour)
       size.value.fromArray(p.size)
-      glow.value = (chosen ? 0.55 : 0) + (hovered === p.id ? 0.25 : 0)
+      glow.value = (chosen ? (many ? 0.12 : 0.55) : 0) + (hovered === p.id ? 0.25 : 0)
       hole.value = p.hole ? 1 : 0
       line.color.copy(colour).lerp(SELECTED, chosen ? 0.6 : 0.15)
-      line.opacity = chosen ? 0.45 : 0.22
+      line.opacity = chosen && !many ? 0.45 : 0.22
       mesh.position.fromArray(p.position)
       const apart = this.apart.get(p.group)
       const offset = apart?.offsets.get(p.id)
@@ -135,6 +137,9 @@ export class View {
       this.dial.rotation.y += dt * 0.08
       time.value += dt
     }
+    const glide = 1 - Math.exp(-12 * dt)
+    this.orbitState.distance += (this.goal.distance - this.orbitState.distance) * glide
+    this.orbitState.target.lerp(this.goal.target, glide)
     const { yaw, pitch, distance, target } = this.orbitState
     const open = Math.max(0, ...[...this.apart.values()].map((s) => s.shown)) // step back to fit loose parts
     this.camera.position
@@ -192,15 +197,43 @@ export class View {
   }
 
   zoom(factor) {
-    this.orbitState.distance = Math.min(2500, Math.max(60, this.orbitState.distance * factor))
+    this.goal.distance = Math.min(2500, Math.max(60, this.goal.distance * factor))
+  }
+
+  /** Look at these parts. */
+  focus(ids) {
+    this.project.bounds(ids).getCenter(this.goal.target)
+  }
+
+  /** Where parts appear on screen, as a rectangle in pixels. */
+  #onScreen(ids) {
+    const { min, max } = this.project.bounds(ids)
+    const rect = new THREE.Box2()
+    for (let i = 0; i < 8; i++) {
+      const p = new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).project(this.camera)
+      rect.expandByPoint(new THREE.Vector2(((p.x + 1) / 2) * this.width, ((1 - p.y) / 2) * this.height))
+    }
+    return rect
+  }
+
+  meet(a, b) {
+    return this.#onScreen(a).intersectsBox(this.#onScreen(b))
+  }
+
+  /** The move that brings `b` to the same depth as `a` without shifting it on screen. */
+  level(a, b) {
+    const facing = this.camera.getWorldDirection(new THREE.Vector3())
+    const from = (ids) => this.project.bounds(ids).getCenter(new THREE.Vector3()).sub(this.camera.position)
+    const ray = from(b)
+    return ray.multiplyScalar(from(a).dot(facing) / Math.max(1, ray.dot(facing)) - 1)
   }
 
   /** Bring everything into view. */
   frame(ids = this.project.parts.map((p) => p.id)) {
     if (!ids.length) return
     const box = this.project.bounds(ids)
-    this.orbitState.target.copy(box.getCenter(new THREE.Vector3()))
-    this.orbitState.distance = Math.min(2500, Math.max(160, box.getSize(new THREE.Vector3()).length() * 2.2))
+    box.getCenter(this.goal.target)
+    this.goal.distance = Math.min(2500, Math.max(160, box.getSize(new THREE.Vector3()).length() * 2.2))
   }
 
   explodedBy(id) {
@@ -210,7 +243,7 @@ export class View {
 
   /** How far hands must separate, in pixels, to pull something fully apart. */
   pullDistance() {
-    return this.width * 0.35
+    return this.width * 0.28
   }
 
   explode(ids, amount) {

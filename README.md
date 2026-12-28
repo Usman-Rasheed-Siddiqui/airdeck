@@ -28,14 +28,19 @@ Then open http://localhost:5173 in Chrome or Edge.
 
 | To | Hands | Mouse and keyboard |
 |---|---|---|
-| Take out an item | Pinch it on the shelf and pull | Drag from the shelf |
+| Zoom | One hand: open the pinch to zoom in, close it to zoom out | Wheel |
+| Take out an item | Pinch it on the shelf, open to drop it | Drag from the shelf |
 | Turn it | Pinch and move | Drag, or arrow keys |
-| Move it | Make a fist and move | Right-drag |
-| Resize it | Pinch with both hands, pull apart | Shift + wheel, or type sizes in mm |
-| Take it apart | Two fists, pull apart | `Space` |
-| Look around | Pinch empty space and move | Drag empty space; wheel zooms |
-| Delete it | Fist, drop it on the shelf | `Delete` |
+| Move it, put it aside | Grab with the whole hand and move | Right-drag |
+| Open it into parts | Both hands: pull apart, any grip | `Space` |
+| Join two items | Pinch one in each hand, bring together | Drop close, then **Join touching** |
+| Resize it | Pinch **Bigger** or **Smaller** | Shift + wheel, or type sizes in mm |
+| Look around | Pinch empty space and move | Drag empty space |
+| Delete it | Grab, hold at the left edge until the shelf returns, drop it there | `Delete` |
 | Press a button | Pinch it | Click |
+
+Zooming only changes the view, never the size that is printed. The menus slide away while your hands
+work; lower your hands, or hold one at the left or right edge, to bring them back.
 
 `Ctrl+Z` undoes, `Ctrl+D` duplicates, and `H` hides the points of light that show where you are aiming.
 

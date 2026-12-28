@@ -2,7 +2,7 @@
 import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from 'three'
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
-import { loadSolids, unitSolid } from './shapes.js'
+import { loadSolids, solids, unitSolid } from './shapes.js'
 
 const placed = (p) =>
   unitSolid(p.shape).transform(
@@ -25,6 +25,20 @@ async function withSolids(parts, use) {
     return await use({ Manifold, keep, carve })
   } finally {
     for (const m of temporary) m.delete()
+  }
+}
+
+/** Volume in cubic millimetres shared by two sets of parts, ignoring holes. */
+export function overlap(a, b) {
+  const { Manifold } = solids()
+  const made = []
+  const keep = (m) => (made.push(m), m)
+  const fuse = (parts) => keep(Manifold.union(parts.filter((p) => !p.hole).map((p) => keep(placed(p)))))
+  try {
+    if ([a, b].some((parts) => parts.every((p) => p.hole))) return Infinity // a hole joins anywhere
+    return keep(fuse(a).intersect(fuse(b))).volume()
+  } finally {
+    for (const m of made) m.delete()
   }
 }
 

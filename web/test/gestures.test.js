@@ -5,10 +5,11 @@ import { HandTracker, OneEuro } from '../src/gestures.js'
 function marks({ x = 0.5, y = 0.5, gap = 1, curled = false } = {}) {
   const m = Array.from({ length: 21 }, () => ({ x, y }))
   m[0] = { x, y: y + 0.2 }
-  for (const [tip, joint] of [[8, 6], [12, 10], [16, 14], [20, 18]]) {
-    m[joint] = { x, y: y - 0.1 }
-    m[tip] = { x, y: curled ? y + 0.05 : y - 0.2 }
-  }
+  // The fingers fan out, as they do on a real hand, so only a deliberate grab brings every tip together.
+  ;[[8, 6], [12, 10], [16, 14], [20, 18]].forEach(([tip, joint], i) => {
+    m[joint] = { x: x - i * 0.05, y: y - 0.1 }
+    m[tip] = { x: x - i * 0.05, y: curled ? y + 0.05 : y - 0.2 }
+  })
   m[4] = { x: m[8].x + gap * 0.2, y: m[8].y }
   return m
 }
@@ -40,6 +41,12 @@ test('a pinch survives a slightly loose grip', () => {
   expect(play(tracker, see(marks({ gap: 0.6 })), 400)[0].pose).toBe('open')
 })
 
+test('opening wide lets go in a single frame', () => {
+  const tracker = new HandTracker()
+  play(tracker, see(marks({ gap: 0.1 })), 0)
+  expect(tracker.update(see(marks({ gap: 1 })), 1, 200)[0].pose).toBe('open')
+})
+
 test('movement is mirrored', () => {
   expect(play(new HandTracker(), see(marks({ x: 0.3 })), 0)[0].x).toBeGreaterThan(0.6)
 })
@@ -65,4 +72,33 @@ test('smoothing settles on the true position', () => {
   let value
   for (let t = 33; t < 2000; t += 33) value = filter.update(1, t)
   expect(value).toBeCloseTo(1, 2)
+})
+
+/** All five fingertips together, fingers not curled into the palm: how people pick up an object. */
+function grab() {
+  const m = marks()
+  ;[4, 8, 12, 16, 20].forEach((tip, i) => (m[tip] = { x: 0.5 + i * 0.012, y: 0.34 }))
+  return m
+}
+
+test('all fingers together is a whole-hand grab, held until they clearly open', () => {
+  const tracker = new HandTracker()
+  expect(play(tracker, see(grab()), 0)[0].pose).toBe('fist')
+  const loose = grab()
+  loose[20] = { x: 0.63, y: 0.34 }
+  expect(play(tracker, see(loose), 200)[0].pose).toBe('fist')
+  expect(play(tracker, see(marks()), 400)[0].pose).toBe('open')
+})
+
+test('a grab that starts with thumb and finger still becomes a grab', () => {
+  const tracker = new HandTracker()
+  play(tracker, see(marks()), 0)
+  expect(play(tracker, see(marks({ gap: 0.1 })), 200, 4)[0].pose).toBe('pinch')
+  expect(play(tracker, see(grab()), 332)[0].pose).toBe('fist')
+})
+
+test('curling the other fingers during a long pinch does not turn it into a grab', () => {
+  const tracker = new HandTracker()
+  play(tracker, see(marks({ gap: 0.1 })), 0, 20)
+  expect(play(tracker, see(marks({ gap: 0.1, curled: true })), 660)[0].pose).toBe('pinch')
 })

@@ -1,46 +1,64 @@
-// What hands (or the mouse) do to the project. Pointers are { id, x, y, pose } in screen pixels.
+// What hands (or the mouse) do to the project. Pointers are { id, x, y, pose, gap } in screen pixels;
+// `gap` is the space between thumb and finger, and is missing for the mouse.
 //
-//   pinch   on the shelf: pull out an item    on a button: press it
-//           on an item: turn it               on empty space: look around
-//   fist    move the item; drop it on the shelf to delete it
-//   both pinch, pull apart: resize            both fists, pull apart: take to pieces
+//   One hand    open or close the pinch    zoom in or out
+//               pinch a shelf item         hold it; open to drop it on the stage
+//               pinch and move             turn the item, or look around on empty space
+//               whole hand and move        move the item (pose 'fist'); drop it on the shelf to delete it
+//   Both hands  hold one item, pull apart  open it into its parts; push together to close it
+//               hold two items, bring them together    join them
+import { PinchZoom } from './zoom.js'
+
 const DEAD_ZONE = 8 // pixels of movement before a grab counts as a drag
-const APART = 0.15 // pulled apart at least this far, parts are grabbed one at a time
+const APART = 0.15 // opened at least this far, parts are grabbed one at a time
+const ZOOM = 0.75
+const BRING = 40 // pixels two held items must approach each other before they join
+const SPREAD = 0.2 // how far open hands must part before an item starts to open
+const PAUSE_MS = 700 // after a two-hand action, time to relax the hands
 
 export class Controller {
-  constructor({ project, view, ui, notify = () => {} }) {
-    Object.assign(this, { project, view, ui, notify })
+  constructor({ project, view, ui, notify = () => {}, overlap = () => Infinity }) {
+    Object.assign(this, { project, view, ui, notify, overlap })
     this.selected = []
     this.action = null
     this.waitForRelease = false
     this.hovered = null
+    this.zoom = new PinchZoom()
+    this.held = new Map() // pointer id -> ids it is holding
+    this.spread = null
+    this.spreadAfter = 0
+  }
+
+  /** True while something on the stage is being worked on, rather than the menus. */
+  get working() {
+    const { action } = this
+    const onStage = action?.drag && (!action.keepsView || (action.moving && !action.overShelf))
+    return Boolean(onStage || this.zoom.active || this.spread?.ids?.length)
   }
 
   select(ids) {
     this.selected = ids
   }
 
-  update(pointers) {
-    const active = pointers.filter((p) => p.pose !== 'open')
+  update(pointers, ms = performance.now()) {
+    const grabbing = pointers.filter((p) => p.pose !== 'open')
     this.hovered = pointers.length && !this.action ? this.view.pick(pointers[0].x, pointers[0].y) : null
-    if (!active.length) {
+
+    if (grabbing.length > 1) this.#useTwo(grabbing[0], grabbing[1])
+    else if (grabbing.length && !this.waitForRelease) this.#useOne(grabbing[0])
+    else {
+      if (this.action?.two && this.action.moving) this.spreadAfter = ms + PAUSE_MS
       this.finish()
-      this.waitForRelease = false
-      return
+      this.held.clear()
+      if (!grabbing.length) this.waitForRelease = false
     }
-    const [a, b] = active
-    const kind = b ? (a.pose === b.pose ? `two-${a.pose}` : 'mixed') : a.pose
-    if (kind === 'mixed') return
-    if (!b && this.waitForRelease) return
-    const key = `${kind}:${active.map((p) => p.id).sort()}`
-    if (this.action?.key !== key) {
-      this.finish()
-      // Keep the same object: its own `end` reads what the drag records on it.
-      this.action = Object.assign(b ? this.#beginTwo(kind, a, b) : this.#beginOne(a), { key })
-      if (b) this.waitForRelease = true // letting go one hand at a time must not start a new grab
-    }
-    if (b) this.action.drag?.(Math.hypot(a.x - b.x, a.y - b.y))
-    else this.#dragOne(a)
+
+    if (pointers.length === 1) this.#zoomWith(pointers[0], ms)
+    else if (pointers.length) this.zoom.block()
+    else this.zoom.reset()
+
+    if (pointers.length === 2 && !grabbing.length) this.#openHands(pointers[0], pointers[1], ms)
+    else this.spread = null
   }
 
   finish() {
@@ -58,12 +76,40 @@ export class Controller {
     }
   }
 
-  #dragOne(p) {
+  // ---------- One hand ----------
+
+  #zoomWith(p, ms) {
+    if (p.gap === undefined) return
+    if (p.pose === 'fist' || this.action?.moving || this.action?.keepsView || this.ui.hit(p.x, p.y)) return this.zoom.block()
+    const was = this.zoom.active
+    const change = this.zoom.update(p.gap, ms)
+    if (!change) return
+    if (!was) {
+      const aimed = this.#target(p.x, p.y) ?? this.selected
+      if (aimed.length) this.view.focus(aimed)
+    }
+    this.view.zoom(Math.exp(-change * ZOOM))
+  }
+
+  #undoGrabZoom() {
+    const back = this.zoom.takeBack()
+    if (back) this.view.zoom(Math.exp(-back * ZOOM))
+  }
+
+  #useOne(p) {
+    const key = `${p.pose}:${p.id}`
+    if (this.action?.key !== key) {
+      this.finish()
+      // Keep the same object: its own `end` reads what the drag records on it.
+      this.action = Object.assign(this.#beginOne(p), { key })
+      if (p.pose === 'fist') this.#undoGrabZoom()
+    }
     const { action } = this
     if (!action.drag) return
     if (!action.moving) {
       if (Math.hypot(p.x - action.x, p.y - action.y) < DEAD_ZONE) return
       action.moving = true
+      this.#undoGrabZoom()
     }
     action.drag(p.x - action.x, p.y - action.y, p)
     action.x = p.x
@@ -76,21 +122,25 @@ export class Controller {
     return this.view.explodedBy(id) > APART ? [id] : this.project.groupOf(id)
   }
 
-  #beginOne({ x, y, pose }) {
+  #beginOne({ id, x, y, pose, gap }) {
     const { project, view, ui } = this
     const hit = ui.hit(x, y)
-    if (pose === 'pinch' && hit?.shelf) return this.#pullOut(hit.shelf, x, y)
+    if (pose === 'pinch' && hit?.shelf) return this.#pullOut(id, hit.shelf, x, y)
     if (pose === 'pinch' && hit?.press) {
       hit.press()
-      return {}
+      return { keepsView: true }
     }
-    if (hit) return {}
+    if (hit) return { keepsView: true }
 
     const target = this.#target(x, y)
-    if (target) this.select(target)
+    if (target) {
+      this.select(target)
+      this.held.set(id, target)
+    }
     if (pose === 'pinch' && !target) {
       const state = { x, y, drag: (dx, dy) => view.orbit(dx, dy) }
-      state.end = () => state.moving || this.select([]) // a pinch without a drag clears the selection
+      // A click on nothing clears the selection. A hand may only be zooming, so it does not.
+      state.end = () => state.moving || gap !== undefined || this.select([])
       return state
     }
     // A fist that just misses still moves what is selected: grabbing should be forgiving.
@@ -132,21 +182,24 @@ export class Controller {
     return state
   }
 
-  #pullOut(item, x, y) {
-    const { project, view } = this
+  #pullOut(pointer, item, x, y) {
+    const { project, view, ui } = this
     project.checkpoint()
     const ids = project.add(item.specs(), view.pointAt(x, y))
     if (!ids.length) {
       this.notify('This project is full (500 parts).')
-      return {}
+      return { keepsView: true }
     }
     this.select(ids)
-    const state = this.#carry(ids, x, y, () => {})
-    const settle = state.end
+    this.held.set(pointer, ids)
+    const state = { x, y, keepsView: true }
+    state.drag = (dx, dy, p) => {
+      project.move(ids, view.shift(dx, dy, ids))
+      state.overShelf = Boolean(ui.hit(p.x, p.y)?.onShelf)
+    }
     state.end = () => {
-      if (state.moving && !state.overShelf) return settle()
-      // Only tapped: place it in the middle, clear of anything already there.
-      this.ui.showDelete?.(false)
+      if (state.moving && !state.overShelf) return project.settle(ids)
+      // Let go while still at the shelf: put it in the middle of the stage.
       project.remove(ids)
       this.select(this.placeInMiddle(item.specs()))
     }
@@ -165,36 +218,120 @@ export class Controller {
     return ids
   }
 
-  #beginTwo(kind, a, b) {
-    const { project, view } = this
-    let ids = this.selected
-    if (!ids.length) ids = this.#target((a.x + b.x) / 2, (a.y + b.y) / 2) ?? []
-    if (!ids.length && project.parts.length) {
-      const all = project.groupOf(project.parts[0].id)
-      if (all.length === project.parts.length) ids = all // only one thing it could mean
-    }
-    if (!ids.length) return {}
-    const start = Math.max(40, Math.hypot(a.x - b.x, a.y - b.y))
+  // ---------- Both hands ----------
 
-    if (kind === 'two-pinch') {
-      this.select(ids)
-      const change = this.#once()
-      let last = start
-      return {
-        drag: (gap) => {
-          if (Math.abs(gap - last) < 1) return
-          change()
-          if (project.scale(ids, Math.max(1, gap) / last)) last = Math.max(1, gap)
-        },
+  #useTwo(a, b) {
+    // Pinch, fist or one of each: any grip works, and changing grip does not interrupt.
+    const key = `two:${[a.id, b.id].sort()}`
+    if (this.action?.key !== key) {
+      this.finish()
+      this.#undoGrabZoom()
+      this.action = Object.assign(this.#beginTwo(a, b), { key, two: true })
+      this.waitForRelease = true // letting go one hand at a time must not start a new grab
+    }
+    this.action.drag?.(a, b)
+  }
+
+  #heldBy(p) {
+    const ids = this.held.get(p.id)?.filter((id) => this.project.groupOf(id).length) ?? []
+    const id = ids[0] ?? this.view.pick(p.x, p.y)
+    return id === null ? null : this.project.groupOf(id)
+  }
+
+  /** The one item both hands mean, or an empty list. */
+  #shared(a, b) {
+    const { project, selected } = this
+    const middle = this.view.pick((a.x + b.x) / 2, (a.y + b.y) / 2)
+    if (middle !== null) return project.groupOf(middle)
+    if (new Set(project.parts.map((p) => p.group)).size === 1) return project.parts.map((p) => p.id)
+    return selected.length ? project.groupOf(selected[0]) : []
+  }
+
+  #beginTwo(a, b) {
+    const { ui } = this
+    if (ui.hit(a.x, a.y) || ui.hit(b.x, b.y)) return {}
+    const [one, two] = [this.#heldBy(a), this.#heldBy(b)]
+    if (one && two && one[0] !== two[0]) return this.#bringTogether(one, two, a, b)
+    const ids = one ?? two ?? this.#shared(a, b)
+    return ids.length ? this.#pullOpen(ids, a, b) : {}
+  }
+
+  #pullOpen(ids, a, b) {
+    const { view } = this
+    this.select(ids)
+    const start = Math.hypot(a.x - b.x, a.y - b.y)
+    const from = view.explodedBy(ids[0])
+    const state = {}
+    state.drag = (p, q) => {
+      const pulled = Math.hypot(p.x - q.x, p.y - q.y) - start
+      if (!state.moving && Math.abs(pulled) < DEAD_ZONE * 2) return
+      if (!state.moving && ids.length < 2) this.notify('This is a single part, so there is nothing inside to open.')
+      state.moving = true
+      if (ids.length > 1) view.explode(ids, from + pulled / view.pullDistance())
+    }
+    return state
+  }
+
+  #bringTogether(one, two, a, b) {
+    const { project, view } = this
+    const change = this.#once()
+    const items = new Map([[a.id, { ids: one, x: a.x, y: a.y }], [b.id, { ids: two, x: b.x, y: b.y }]])
+    let furthest = 0
+    view.explode(one, 0)
+    view.explode(two, 0)
+    this.select([...one, ...two])
+    const state = {}
+    state.drag = (p, q) => {
+      if (state.joined) return
+      for (const at of [p, q]) {
+        const item = items.get(at.id)
+        const [dx, dy] = [at.x - item.x, at.y - item.y]
+        if (!item.moving && Math.hypot(dx, dy) < DEAD_ZONE) continue
+        change()
+        state.moving = item.moving = true
+        project.move(item.ids, view.shift(dx, dy, item.ids))
+        Object.assign(item, { x: at.x, y: at.y })
       }
+      const distance = Math.hypot(p.x - q.x, p.y - q.y)
+      furthest = Math.max(furthest, distance)
+      if (furthest - distance < BRING || !view.meet(one, two)) return
+      state.joined = true
+      project.move(two, view.level(one, two)) // side by side on screen may still mean far apart in depth
+      const { ids, firm } = project.dock(one, two, this.overlap)
+      this.select(ids)
+      this.notify(firm ? 'Joined.' : 'Joined, but they barely touch. Overlap them more before printing.')
     }
-    const group = project.groupOf(ids[0])
-    if (group.length < 2) {
-      this.notify('This is a single part, so there is nothing to take apart.')
-      return {}
+    state.end = () => {
+      if (state.joined || !state.moving) return
+      project.settle(one)
+      project.settle(two)
     }
-    this.select(group)
-    const from = view.explodedBy(group[0])
-    return { drag: (gap) => view.explode(group, from + (gap - start) / view.pullDistance()) }
+    return state
+  }
+
+  /** Open hands moving apart, or opening their fingers, also open an item. */
+  #openHands(a, b, ms) {
+    const { view, ui } = this
+    if (ms < this.spreadAfter || a.gap === undefined || b.gap === undefined || ui.hit(a.x, a.y) || ui.hit(b.x, b.y)) {
+      this.spread = null
+      return
+    }
+    const fingers = (Math.log(Math.max(0.15, a.gap)) + Math.log(Math.max(0.15, b.gap))) / 2
+    const value = Math.hypot(a.x - b.x, a.y - b.y) / view.pullDistance() + fingers / 1.2
+    const s = this.spread
+    // Only opening counts. Bringing the hands back just gets ready for the next pull.
+    if (!s || value < s.start || value < s.peak - 0.15) {
+      this.spread = { start: value, peak: value, ids: null }
+      return
+    }
+    s.peak = Math.max(s.peak, value)
+    const progress = value - s.start - SPREAD
+    if (progress <= 0) return
+    if (!s.ids) {
+      s.ids = this.#shared(a, b)
+      s.from = s.ids.length ? view.explodedBy(s.ids[0]) : 0
+      if (s.ids.length > 1) this.select(s.ids)
+    }
+    if (s.ids.length > 1) view.explode(s.ids, Math.max(view.explodedBy(s.ids[0]), s.from + progress * 1.25))
   }
 }

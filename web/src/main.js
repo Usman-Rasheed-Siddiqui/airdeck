@@ -2,8 +2,9 @@ import wasmUrl from 'manifold-3d/manifold.wasm?url'
 import { Quaternion, Vector3 } from 'three'
 import { HandCamera, explainCameraError } from './camera.js'
 import { Controller } from './controller.js'
-import { toGLB, toSTL } from './exporter.js'
+import { overlap, toGLB, toSTL } from './exporter.js'
 import { SHELF, findItem } from './library.js'
+import { Menus } from './menus.js'
 import { Project } from './project.js'
 import { View } from './scene.js'
 import { loadSolids } from './shapes.js'
@@ -57,8 +58,9 @@ const ui = {
   },
   showDelete: (on) => $('shelf').classList.toggle('deleting', on),
 }
-const controller = new Controller({ project, view, ui, notify: say })
+const controller = new Controller({ project, view, ui, notify: say, overlap })
 const camera = new HandCamera()
+const menus = new Menus()
 const selected = () => controller.selected
 
 // ---------- Actions: buttons and keys share these ----------
@@ -89,6 +91,8 @@ const actions = {
     controller.select([])
   }),
   duplicate: change((ids) => controller.select(project.duplicate(ids))),
+  bigger: change((ids) => project.scale(ids, 1.1) || say('A part has reached the 1000 mm limit.')),
+  smaller: change((ids) => project.scale(ids, 1 / 1.1) || say('A part has reached the 1 mm limit.')),
   hole: change((ids) => project.toggleHole(ids)),
   join: change((ids) => {
     const before = project.groupOf(ids[0]).length
@@ -124,6 +128,7 @@ const actions = {
     if (camera.on) {
       camera.stop()
       point([])
+      showMenus(true)
       return
     }
     say('Starting hand tracking...', 30_000)
@@ -266,7 +271,15 @@ function point(pointers) {
     lights.children[i].style.transform = `translate(${p.x}px, ${p.y}px)`
     ui.hit(p.x, p.y)?.element?.classList.add('aimed')
   })
-  controller.update(placed)
+  const now = performance.now()
+  controller.update(placed, now)
+  showMenus(!menus.update(pointers, controller.working, now))
+}
+
+function showMenus(show) {
+  if (document.body.classList.contains('stage-only') !== show) return
+  document.body.classList.toggle('stage-only', !show)
+  for (const menu of document.querySelectorAll('header, .panel')) menu.inert = !show
 }
 
 // ---------- Screen ----------

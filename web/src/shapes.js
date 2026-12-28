@@ -13,6 +13,9 @@ export async function loadSolids(options) {
   return wasm
 }
 
+/** The geometry library, once `loadSolids` has finished. */
+export const solids = () => wasm
+
 const ellipse = (r, n = SEGMENTS) =>
   Array.from({ length: n }, (_, i) => {
     const a = (i / n) * 2 * Math.PI

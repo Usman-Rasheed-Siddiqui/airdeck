@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from 'vitest'
-import { toGLB, toSTL } from '../src/exporter.js'
+import { overlap, toGLB, toSTL } from '../src/exporter.js'
 import { SHELF } from '../src/library.js'
 import { Project } from '../src/project.js'
 import { SHAPES, loadSolids, unitSolid } from '../src/shapes.js'
@@ -115,4 +115,17 @@ test('GLB keeps every part by name, in metres', async () => {
   const names = json.nodes.filter((n) => n.mesh !== undefined).map((n) => n.name)
   expect(names).toHaveLength(drone.length)
   expect(json.nodes.some((n) => n.scale?.[0] === 0.001 || n.matrix?.[0] === 0.001)).toBe(true)
+})
+
+test.each([
+  ['box', 'box', [70, 15, 5]],
+  ['sphere', 'sphere', [70, 18, 18]],
+  ['cone', 'ring', [5, 90, 0]],
+  ['turbine', 'dome', [-80, 10, 4]],
+])('joining a %s and a %s makes one printable piece', async (first, second, at) => {
+  const project = new Project()
+  const a = project.add([{ shape: first, size: [40, 40, 40] }])
+  const b = project.add([{ shape: second, size: [40, 40, 40] }], at)
+  expect(project.dock(a, b, overlap).firm).toBe(true)
+  expect((await toSTL(project.parts)).pieces).toBe(1)
 })

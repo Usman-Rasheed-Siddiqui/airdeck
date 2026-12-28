@@ -164,6 +164,39 @@ export class Project {
     return joined
   }
 
+  /**
+   * Bring group `b` against group `a` and join them. `overlap(partsA, partsB)` gives the shared volume,
+   * which shows whether they really meet: two round shapes can have touching boxes and still miss.
+   */
+  dock(a, b, overlap) {
+    const [boxA, boxB] = [this.bounds(a), this.bounds(b)]
+    const [sizeA, sizeB] = [boxA, boxB].map((x) => x.getSize(new Vector3()).toArray())
+    const away = boxB.getCenter(new Vector3()).sub(boxA.getCenter(new Vector3())).toArray()
+    const half = away.map((_, i) => (sizeA[i] + sizeB[i]) / 2)
+    const least = away.map((_, i) => Math.min(sizeA[i], sizeB[i]))
+    const axis = [0, 1, 2].reduce((m, i) => (Math.abs(away[i]) / half[i] > Math.abs(away[m]) / half[m] ? i : m))
+    const side = away[axis] < 0 ? -1 : 1
+    const face = least.reduce((area, s, i) => (i === axis ? area : area * s), 1)
+
+    // Keep where the user put it if that holds; otherwise centre it, then press it in further.
+    let firm = false
+    for (const [depth, centred] of [[BITE, false], [BITE, true], [0.12 * least[axis], true], [0.35 * least[axis], true], [0.7 * least[axis], true], [0.9 * least[axis], true]]) {
+      const goal = away.map((v, i) => {
+        if (i === axis) return side * (half[i] - depth)
+        const reach = centred ? 0 : half[i] - 0.35 * least[i]
+        return Math.min(reach, Math.max(-reach, v))
+      })
+      const now = this.bounds(b).getCenter(new Vector3()).sub(boxA.getCenter(new Vector3()))
+      this.move(b, vec(goal).sub(now))
+      firm = overlap(this.get(a), this.get(b)) >= 0.05 * face * Math.min(depth, 0.05 * least[axis])
+      if (firm) break
+    }
+    const { group } = this.get(a)[0]
+    for (const p of this.get(b)) p.group = group
+    this.version++
+    return { ids: this.groupOf(a[0]), firm }
+  }
+
   split(ids) {
     for (const p of this.get(ids)) p.group = this.nextId++
     this.version++
